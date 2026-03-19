@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mô Phỏng Quỹ Đạo Chuyển Động Ném Xiên</title>
+    <!-- Tailwind CSS for layout and styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#3b82f6', // blue-500
+                        secondary: '#10b981', // emerald-500
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- KaTeX for rendering mathematical equations -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body);"></script>
+
+    <style>
+        body { margin: 0; padding: 0; background-color: #f8fafc; font-family: 'Inter', system-ui, sans-serif; }
+        #sim-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            border-radius: 0.5rem;
+            background-color: white;
+            box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.06);
+        }
+        .slider {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 6px;
+            border-radius: 5px;  
+            background: #d1d5db;
+            outline: none;
+            opacity: 0.9;
+            transition: opacity .2s;
+        }
+        .slider:hover { opacity: 1; }
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center py-8 px-4 text-gray-800">
+
+    <div class="max-w-7xl w-full bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col lg:flex-row border border-gray-100">
+        
+        <!-- Sidebar Controls -->
+        <div class="w-full lg:w-1/4 bg-gray-50 p-6 border-r border-gray-200 flex flex-col gap-6 font-medium">
+            <h1 class="text-2xl font-bold tracking-tight text-gray-900 mb-2">Mô Phỏng Ném Xiên</h1>
+            
+            <div class="flex flex-col gap-2">
+                <label for="velocity" class="flex justify-between text-sm text-gray-600">
+                    <span>Vận tốc đầu (<b>\(v_0\)</b>)</span>
+                    <span id="vel-val" class="text-primary font-bold">20 m/s</span>
+                </label>
+                <input type="range" id="velocity" class="slider" min="1" max="50" step="1" value="20">
+            </div>
+
+            <div class="flex flex-col gap-2">
+                <label for="angle" class="flex justify-between text-sm text-gray-600">
+                    <span>Góc ném (<b>\(\alpha\)</b>)</span>
+                    <span id="ang-val" class="text-primary font-bold">45°</span>
+                </label>
+                <input type="range" id="angle" class="slider" min="0" max="90" step="1" value="45">
+            </div>
+
+            <div class="flex flex-col gap-2">
+                <label for="gravity" class="flex justify-between text-sm text-gray-600">
+                    <span>Gia tốc trọng trường (<b>\(g\)</b>)</span>
+                    <span id="grav-val" class="text-primary font-bold">9.8 m/s²</span>
+                </label>
+                <input type="range" id="gravity" class="slider" min="1" max="25" step="0.1" value="9.8">
+            </div>
+
+            <hr class="border-gray-300">
+
+            <div class="flex flex-col gap-3">
+                <button id="btn-play" class="w-full bg-primary hover:bg-blue-600 text-white py-2.5 rounded-lg shadow-sm font-semibold transition-colors duration-200">
+                    ▶ Chạy mô phỏng
+                </button>
+                <button id="btn-pause" class="w-full bg-yellow-500 hover:bg-yellow-600 text-white py-2.5 rounded-lg shadow-sm font-semibold transition-colors duration-200 hidden">
+                    ⏸ Dừng
+                </button>
+                <button id="btn-reset" class="w-full bg-gray-200 hover:bg-gray-300 text-gray-800 py-2.5 rounded-lg shadow-sm font-semibold transition-colors duration-200">
+                    ↺ Đặt lại
+                </button>
+            </div>
+
+            <!-- Stats Realtime Display -->
+            <div class="mt-4 bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex flex-col gap-3 text-sm">
+                <h3 class="font-bold text-gray-700 border-b pb-2">Thông số quỹ đạo</h3>
+                <div class="flex justify-between"><span>Tầm xa (\(R\)):</span> <strong id="stat-r" class="text-emerald-600">0.00 m</strong></div>
+                <div class="flex justify-between"><span>Tầm cao (\(H_{max}\)):</span> <strong id="stat-h" class="text-emerald-600">0.00 m</strong></div>
+                <div class="flex justify-between"><span>Thời gian bay (\(t_{total}\)):</span> <strong id="stat-t" class="text-emerald-600">0.00 s</strong></div>
+            </div>
+            
+            <!-- Realtime variables -->
+            <div class="bg-blue-50 p-4 rounded-xl shadow-sm border border-blue-100 flex flex-col gap-2 text-sm">
+                <h3 class="font-bold text-blue-800 border-b border-blue-200 pb-2">Trạng thái hiện tại</h3>
+                <div class="flex justify-between"><span>Thời gian (\(t\)):</span> <span id="cur-t" class="font-mono text-gray-700">0.00 s</span></div>
+                <div class="flex justify-between"><span>Tọa độ (\(x, y\)):</span> <span id="cur-pos" class="font-mono text-gray-700">(0.0, 0.0)</span></div>
+                <div class="flex justify-between"><span>Vận tốc (\(|\vec{v}|\)):</span> <span id="cur-v" class="font-mono text-gray-700">0.00 m/s</span></div>
+            </div>
+        </div>
+
+        <!-- Main Display -->
+        <div class="w-full lg:w-3/4 p-6 bg-white flex flex-col gap-6">
+            <div class="flex-grow min-h-[500px] relative border border-gray-200 rounded-xl overflow-hidden bg-gray-50 p-2">
+                <canvas id="sim-canvas"></canvas>
+            </div>
+
+            <!-- Bottom Section: Theory & Quiz -->
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                <!-- Theory / Equations Section -->
+                <div class="bg-gray-50 rounded-xl p-6 border border-gray-200 shadow-sm text-sm text-gray-800">
+                    <h2 class="text-lg font-bold mb-4 text-gray-900 border-b pb-2">Cơ sở lý thuyết & Công thức</h2>
+                    <div class="flex flex-col gap-4">
+                        <div>
+                            <p class="mb-2"><strong>1. Phương trình chuyển động:</strong></p>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div class="p-2 bg-white rounded shadow-sm border border-gray-100 text-center">\( x = v_0 \cos(\alpha) t \)</div>
+                                <div class="p-2 bg-white rounded shadow-sm border border-gray-100 text-center">\( y = v_0 \sin(\alpha) t - \frac{1}{2}gt^2 \)</div>
+                            </div>
+                        </div>
+                        <div>
+                            <p class="mb-2"><strong>2. Các giá trị cực đại:</strong></p>
+                            <div class="flex flex-col gap-2">
+                                <div class="p-2 bg-white rounded shadow-sm border border-gray-100 text-center">Tầm xa: \( R = \frac{v_0^2 \sin(2\alpha)}{g} \)</div>
+                                <div class="p-2 bg-white rounded shadow-sm border border-gray-100 text-center">Tầm cao: \( H_{max} = \frac{v_0^2 \sin^2(\alpha)}{2g} \)</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quiz Section -->
+                <div class="bg-blue-50 rounded-xl p-6 border border-blue-200 shadow-sm text-sm text-gray-800 flex flex-col">
+                    <h2 class="text-lg font-bold mb-4 text-blue-900 border-b border-blue-200 pb-2">Bài tập trắc nghiệm nhanh</h2>
+                    <div class="flex-grow flex flex-col gap-3" id="quiz-container">
+                        <p class="font-semibold text-base py-1">Câu 1: Để tầm xa (R) đạt cực đại với cùng một vận tốc ném \(v_0\), góc ném \(\alpha\) phải bằng bao nhiêu?</p>
+                        
+                        <!-- Answers -->
+                        <label class="flex items-center gap-3 p-3 bg-white border border-gray-200 rounded-lg cursor-pointer hover:bg-blue-100 transition-colors">
+                            <input type="radio" name="q1" value="A" class="w-4 h-4 text-blue-600"> 
+                            <span class="text-base">A. \(\alpha = 30^\circ\)</span>
+                        </label>
+                        
+                        <label class="flex items-center gap-3 p-3 bg-white border border-gray-200 rounded-lg cursor-pointer hover:bg-blue-100 transition-colors">
+                            <input type="radio" name="q1" value="B" class="w-4 h-4 text-blue-600"> 
+                            <span class="text-base">B. \(\alpha = 45^\circ\)</span>
+                        </label>
+                        
+                        <label class="flex items-center gap-3 p-3 bg-white border border-gray-200 rounded-lg cursor-pointer hover:bg-blue-100 transition-colors">
+                            <input type="radio" name="q1" value="C" class="w-4 h-4 text-blue-600"> 
+                            <span class="text-base">C. \(\alpha = 60^\circ\)</span>
+                        </label>
+                        
+                        <label class="flex items-center gap-3 p-3 bg-white border border-gray-200 rounded-lg cursor-pointer hover:bg-blue-100 transition-colors">
+                            <input type="radio" name="q1" value="D" class="w-4 h-4 text-blue-600"> 
+                            <span class="text-base">D. \(\alpha = 90^\circ\)</span>
+                        </label>
+                    </div>
+                    
+                    <div class="mt-5 pt-4 border-t border-blue-200 flex justify-between items-center">
+                        <button id="btn-check-quiz" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg shadow-sm transition-colors">
+                            Kiểm tra đáp án
+                        </button>
+                        <span id="quiz-result" class="font-bold text-base hidden"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Script that powers the Simulation -->
+    <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            // Setup DOM Elements
+            const canvas = document.getElementById("sim-canvas");
+            const ctx = canvas.getContext("2d");
+            
+            // Sliders
+            const sVel = document.getElementById("velocity");
+            const sAng = document.getElementById("angle");
+            const sGrav = document.getElementById("gravity");
+            
+            // Value displays for sliders
+            const dvVel = document.getElementById("vel-val");
+            const dvAng = document.getElementById("ang-val");
+            const dvGrav = document.getElementById("grav-val");
+
+            // Stats displays
+            const dR = document.getElementById("stat-r");
+            const dH = document.getElementById("stat-h");
+            const dT = document.getElementById("stat-t");
+            
+            // Current State displays
+            const dcT = document.getElementById("cur-t");
+            const dcPos = document.getElementById("cur-pos");
+            const dcV = document.getElementById("cur-v");
+
+            // Buttons
+            const btnPlay = document.getElementById("btn-play");
+            const btnPause = document.getElementById("btn-pause");
+            const btnReset = document.getElementById("btn-reset");
+
+            // Physics Variables
+            let v0 = parseFloat(sVel.value);
+            let alphaDeg = parseFloat(sAng.value);
+            let alphaRad = alphaDeg * Math.PI / 180;
+            let g = parseFloat(sGrav.value);
+            
+            let R = 0, H = 0, tTotal = 0;
+            
+            // Simulation State
+            let time = 0; 
+            let isRunning = false;
+            let animationId;
+            let lastTimestamp = 0;
+
+            // Coordinate System Setup
+            const padding = 60; // pixels
+            let scaleX = 1;
+            let scaleY = 1;
+
+            function updatePhysicsValues() {
+                v0 = parseFloat(sVel.value);
+                alphaDeg = parseFloat(sAng.value);
+                alphaRad = alphaDeg * Math.PI / 180;
+                g = parseFloat(sGrav.value);
+
+                // Update text
+                dvVel.innerHTML = `${v0} m/s`;
+                dvAng.innerHTML = `${alphaDeg}&deg;`;
+                dvGrav.innerHTML = `${g.toFixed(1)} m/s&sup2;`;
+
+                // Calculate maximums
+                R = (v0 * v0 * Math.sin(2 * alphaRad)) / g;
+                H = (v0 * v0 * Math.pow(Math.sin(alphaRad), 2)) / (2 * g);
+                tTotal = (2 * v0 * Math.sin(alphaRad)) / g;
+
+                // Update Stats UI
+                dR.innerText = `${R.toFixed(2)} m`;
+                dH.innerText = `${H.toFixed(2)} m`;
+                dT.innerText = `${tTotal.toFixed(2)} s`;
+                
+                // If not running and at origin, calculate scale and redraw base
+                if (!isRunning && time === 0) {
+                    resizeCanvas();
+                }
+            }
+
+            function resizeCanvas() {
+                // Ensure correct internal resolution for DPI
+                const rect = canvas.parentElement.getBoundingClientRect();
+                const dpr = window.devicePixelRatio || 1;
+                canvas.width = rect.width * dpr;
+                canvas.height = rect.height * dpr;
+                ctx.scale(dpr, dpr);
+                
+                // Logical sizing
+                const logicalWidth = rect.width;
+                const logicalHeight = rect.height;
+
+                // Determine scaling so that the trajectory fits well within the padded area
+                // We add some 20% margin to the bounds
+                const maxExpectedX = Math.max(R * 1.2, 10); 
+                const maxExpectedY = Math.max(H * 1.5, 10); 
+
+                scaleX = (logicalWidth - padding * 2) / maxExpectedX;
+                scaleY = (logicalHeight - padding * 2) / maxExpectedY;
+
+                // Keep aspect ratio 1:1 if we want proportional drawing, but since we are showing generic bounds,
+                // letting them be slightly independent or locked is a choice. Let's lock them to avoid skewed distortion.
+                const uniformScale = Math.min(scaleX, scaleY);
+                scaleX = uniformScale;
+                scaleY = uniformScale;
+
+                draw();
+            }
+
+            function toCanvas(x, y) {
+                const rect = canvas.parentElement.getBoundingClientRect();
+                return {
+                    cx: padding + x * scaleX,
+                    cy: rect.height - padding - y * scaleY
+                };
+            }
+
+            function drawArrow(fromX, fromY, toX, toY, color, isDashed=false) {
+                ctx.beginPath();
+                ctx.moveTo(fromX, fromY);
+                ctx.lineTo(toX, toY);
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                if(isDashed) ctx.setLineDash([5,5]);
+                else ctx.setLineDash([]);
+                ctx.stroke();
+
+                // Arrow head
+                const headlen = 8;
+                const angle = Math.atan2(toY - fromY, toX - fromX);
+                ctx.beginPath();
+                ctx.moveTo(toX, toY);
+                ctx.lineTo(toX - headlen * Math.cos(angle - Math.PI / 6), toY - headlen * Math.sin(angle - Math.PI / 6));
+                ctx.lineTo(toX - headlen * Math.cos(angle + Math.PI / 6), toY - headlen * Math.sin(angle + Math.PI / 6));
+                ctx.lineTo(toX, toY);
+                ctx.fillStyle = color;
+                ctx.fill();
+            }
+
+            function draw() {
+                const rect = canvas.parentElement.getBoundingClientRect();
+                ctx.clearRect(0, 0, rect.width, rect.height);
+                
+                // Determine origin
+                const org = toCanvas(0, 0);
+
+                // Draw Axes
+                ctx.beginPath();
+                ctx.moveTo(org.cx, padding / 2); // Y axis top
+                ctx.lineTo(org.cx, org.cy);
+                ctx.lineTo(rect.width - padding / 2, org.cy); // X axis right
+                ctx.strokeStyle = "#9ca3af";
+                ctx.lineWidth = 2;
+                ctx.setLineDash([]);
+                ctx.stroke();
+                
+                ctx.fillStyle = "#6b7280";
+                ctx.font = "14px Inter, sans-serif";
+                ctx.fillText("x (m)", rect.width - padding / 2 - 10, org.cy + 20);
+                ctx.fillText("y (m)", org.cx - 40, padding / 2 + 10);
+                
+                // Draw expected trajectory line (dashed)
+                ctx.beginPath();
+                for (let t = 0; t <= tTotal; t += tTotal / 100) {
+                    let rx = v0 * Math.cos(alphaRad) * t;
+                    let ry = v0 * Math.sin(alphaRad) * t - 0.5 * g * t * t;
+                    let p = toCanvas(rx, ry);
+                    if (t === 0) ctx.moveTo(p.cx, p.cy);
+                    else ctx.lineTo(p.cx, p.cy);
+                }
+                ctx.strokeStyle = "rgba(59, 130, 246, 0.4)"; // blue-500 semi-transparent
+                ctx.lineWidth = 2;
+                ctx.setLineDash([6, 6]);
+                ctx.stroke();
+                ctx.setLineDash([]); // Reset dash
+
+                // Current object coordinates
+                const currX = v0 * Math.cos(alphaRad) * time;
+                let currY = v0 * Math.sin(alphaRad) * time - 0.5 * g * time * time;
+                if (currY < 0) currY = 0; // Don't fall through ground
+
+                const cPos = toCanvas(currX, currY);
+
+                // Draw Velocity Vectors if time > 0 and time <= tTotal
+                if (time >= 0 && time <= tTotal * 1.05) { // Small buffer
+                    const vx = v0 * Math.cos(alphaRad);
+                    const vy = v0 * Math.sin(alphaRad) - g * time;
+                    
+                    // Velocity visually scaled to look proportionate on screen
+                    const vScale = 3; 
+                    
+                    const vPx = vx * vScale;
+                    const vPy = -vy * vScale; // Y axis flipped on canvas
+                    
+                    // Draw Vx (blue)
+                    drawArrow(cPos.cx, cPos.cy, cPos.cx + vPx, cPos.cy, "#3b82f6");
+                    // Draw Vy (red)
+                    drawArrow(cPos.cx, cPos.cy, cPos.cx, cPos.cy + vPy, "#ef4444");
+                    // Draw V_total (green)
+                    drawArrow(cPos.cx, cPos.cy, cPos.cx + vPx, cPos.cy + vPy, "#10b981");
+                }
+
+                // Draw Projectile
+                ctx.beginPath();
+                ctx.arc(cPos.cx, cPos.cy, 8, 0, Math.PI * 2);
+                ctx.fillStyle = "#f59e0b"; // amber-500
+                ctx.fill();
+                ctx.strokeStyle = "#b45309";
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Draw Max Height Point Marker
+                if (H > 0) {
+                    const hp = toCanvas(R / 2, H);
+                    ctx.beginPath();
+                    ctx.arc(hp.cx, hp.cy, 4, 0, Math.PI * 2);
+                    ctx.fillStyle = "#8b5cf6"; // purple-500
+                    ctx.fill();
+                }
+
+                updateCurrentStateDisplay(currX, currY);
+            }
+
+            function updateCurrentStateDisplay(currX, currY) {
+                dcT.innerText = `${time.toFixed(2)} s`;
+                dcPos.innerText = `(${currX.toFixed(1)}, ${currY.toFixed(1)})`;
+                
+                const vx = v0 * Math.cos(alphaRad);
+                const vy = v0 * Math.sin(alphaRad) - g * time;
+                const currV = Math.sqrt(vx*vx + vy*vy);
+                
+                dcV.innerHTML = `${currV.toFixed(2)} m/s <br><span class="text-xs text-gray-400">v<sub>x</sub>=${vx.toFixed(1)}, v<sub>y</sub>=${vy.toFixed(1)}</span>`;
+            }
+
+            function animate(timestamp) {
+                if (!isRunning) return;
+                
+                if (!lastTimestamp) lastTimestamp = timestamp;
+                const delta = (timestamp - lastTimestamp) / 1000; // to seconds
+                lastTimestamp = timestamp;
+                
+                // Time Scale Factor (speed up or slow down)
+                // Realtime might be too fast or too slow depending on the scale. 
+                // Let's run it at a 1x timescale for authenticity, up to a max rate if it takes too long.
+                const simSpeed = 1.2; 
+                time += delta * simSpeed;
+
+                if (time >= tTotal) {
+                    time = tTotal; // stop at end
+                    draw();
+                    pauseSim();
+                    return; // End animation
+                }
+
+                draw();
+                animationId = requestAnimationFrame(animate);
+            }
+
+            function startSim() {
+                if (time >= tTotal) time = 0; // Restart if finished
+                isRunning = true;
+                lastTimestamp = 0;
+                btnPlay.classList.add("hidden");
+                btnPause.classList.remove("hidden");
+                
+                // Lock parameters during flight so trajectory matches initial conditions
+                sVel.disabled = sAng.disabled = sGrav.disabled = true;
+
+                animationId = requestAnimationFrame(animate);
+            }
+
+            function pauseSim() {
+                isRunning = false;
+                cancelAnimationFrame(animationId);
+                btnPlay.classList.remove("hidden");
+                btnPause.classList.add("hidden");
+            }
+
+            function resetSim() {
+                pauseSim();
+                time = 0;
+                sVel.disabled = sAng.disabled = sGrav.disabled = false;
+                updatePhysicsValues(); // Repopulate default rendering bounding box and draw
+            }
+
+            // Event Listeners
+            sVel.addEventListener('input', () => { if(!isRunning) updatePhysicsValues(); });
+            sAng.addEventListener('input', () => { if(!isRunning) updatePhysicsValues(); });
+            sGrav.addEventListener('input', () => { if(!isRunning) updatePhysicsValues(); });
+            
+            btnPlay.addEventListener('click', startSim);
+            btnPause.addEventListener('click', pauseSim);
+            btnReset.addEventListener('click', resetSim);
+
+            // Quiz Logic
+            const btnCheckQuiz = document.getElementById("btn-check-quiz");
+            const quizResult = document.getElementById("quiz-result");
+            
+            btnCheckQuiz.addEventListener('click', () => {
+                const selected = document.querySelector('input[name="q1"]:checked');
+                
+                // Reset classes
+                quizResult.classList.remove('hidden', 'text-emerald-600', 'text-red-600', 'text-orange-600');
+                
+                if (!selected) {
+                    quizResult.textContent = "Bạn chưa chọn đáp án!";
+                    quizResult.classList.add('text-orange-600');
+                } else if (selected.value === 'B') {
+                    // B is correct (45 degrees)
+                    quizResult.innerHTML = "✅ Chính xác! (R lớn nhất khi sin(2α) = 1)";
+                    quizResult.classList.add('text-emerald-600');
+                } else {
+                    quizResult.textContent = "❌ Sai rồi, hãy thử chỉnh góc ném trên mô phỏng nhé!";
+                    quizResult.classList.add('text-red-600');
+                }
+            });
+
+            // Responsive Canvas
+            window.addEventListener('resize', () => {
+                if(!isRunning && time === 0) {
+                    resizeCanvas();
+                } else if (!isRunning && time > 0) {
+                    // Update layout safely without restarting immediately 
+                    resizeCanvas();
+                }
+            });
+
+            // Init
+            updatePhysicsValues();
+        });
+    </script>
+</body>
+</html>
